@@ -95,6 +95,13 @@ typedef enum {
     XML_TEXTREADER_VALIDATE_XSD = 4
 } xmlTextReaderValidate;
 
+typedef struct _xmlTextReaderRetired xmlTextReaderRetired;
+typedef xmlTextReaderRetired *xmlTextReaderRetiredPtr;
+struct _xmlTextReaderRetired {
+    xmlChar *content;
+    xmlTextReaderRetiredPtr next;
+};
+
 struct _xmlTextReader {
     int				mode;	/* the parsing mode */
     xmlDocPtr			doc;    /* when walking an existing doc */
@@ -116,6 +123,7 @@ struct _xmlTextReader {
     xmlNodePtr			curnode;/* current attribute node */
     int				depth;  /* depth of the current node */
     xmlNodePtr			faketext;/* fake xmlNs chld */
+    xmlTextReaderRetiredPtr	retiredContents;/* retired faketext contents */
     int				preserve;/* preserve the resulting document */
     xmlBufPtr		        buffer; /* used to return const xmlChar * */
     xmlDictPtr			dict;	/* the context dictionary */
@@ -165,6 +173,24 @@ struct _xmlTextReader {
     xmlResourceLoader resourceLoader;
     void *resourceCtxt;
 };
+
+/*
+ * Free the retired faketext contents, i.e. strings previously handed
+ * out through xmlTextReaderConstValue() that were superseded by a
+ * later xmlTextReaderReadAttributeValue() call. They stay valid
+ * until the next Read(), Close() or Setup().
+ */
+static void
+xmlTextReaderFreeRetiredContents(xmlTextReaderPtr reader) {
+    xmlTextReaderRetiredPtr retired;
+
+    while (reader->retiredContents != NULL) {
+        retired = reader->retiredContents;
+        reader->retiredContents = retired->next;
+        xmlFree(retired->content);
+        xmlFree(retired);
+    }
+}
 
 #define NODE_IS_EMPTY		0x1
 #define NODE_IS_PRESERVED	0x2
@@ -1207,6 +1233,12 @@ xmlTextReaderRead(xmlTextReader *reader) {
     if (reader->state == XML_TEXTREADER_ERROR)
         return(-1);
 
+    /*
+     * Strings returned by xmlTextReaderConstValue() are only valid
+     * until the next Read(), so retired contents can be freed here.
+     */
+    xmlTextReaderFreeRetiredContents(reader);
+
     reader->curnode = NULL;
     if (reader->doc != NULL)
         return(xmlTextReaderReadTree(reader));
@@ -2181,6 +2213,7 @@ xmlFreeTextReader(xmlTextReader *reader) {
 	xmlFree(reader->entTab);
     if (reader->dict != NULL)
         xmlDictFree(reader->dict);
+    xmlTextReaderFreeRetiredContents(reader);
     xmlFree(reader);
 }
 
@@ -2208,6 +2241,7 @@ xmlTextReaderClose(xmlTextReader *reader) {
         xmlFreeNode(reader->faketext);
         reader->faketext = NULL;
     }
+    xmlTextReaderFreeRetiredContents(reader);
     if (reader->ctxt != NULL) {
 #ifdef LIBXML_VALID_ENABLED
 	if ((reader->ctxt->vctxt.vstateTab != NULL) &&
@@ -2813,6 +2847,7 @@ xmlTextReaderReadAttributeValue(xmlTextReader *reader) {
 	reader->curnode = reader->curnode->children;
     } else if (reader->curnode->type == XML_NAMESPACE_DECL) {
 	xmlNsPtr ns = (xmlNsPtr) reader->curnode;
+	xmlTextReaderRetiredPtr retired;
 
 	if (reader->faketext == NULL) {
 	    reader->faketext = xmlNewDocText(reader->node->doc,
@@ -2825,7 +2860,23 @@ xmlTextReaderReadAttributeValue(xmlTextReader *reader) {
             if ((reader->faketext->content != NULL) &&
 	        (reader->faketext->content !=
 		 (xmlChar *) &(reader->faketext->properties)))
-		xmlFree(reader->faketext->content);
+	    {
+		/*
+		 * The content may have been handed out through
+		 * xmlTextReaderConstValue() and must stay valid until
+		 * the next Read(). Retire it instead of freeing it.
+		 * See https://gitlab.gnome.org/GNOME/libxml2/-/issues/1188
+		 */
+		retired = (xmlTextReaderRetiredPtr)
+		    xmlMalloc(sizeof(xmlTextReaderRetired));
+		if (retired == NULL) {
+		    xmlTextReaderErrMemory(reader);
+		    return(-1);
+		}
+		retired->content = reader->faketext->content;
+		retired->next = reader->retiredContents;
+		reader->retiredContents = retired;
+	    }
             if (ns->href == NULL) {
                 reader->faketext->content = NULL;
             } else {
@@ -4720,6 +4771,12 @@ xmlTextReaderSetup(xmlTextReader *reader,
 	    xmlFreeParserInputBuffer(input);
         return (-1);
     }
+
+    /*
+     * A reused reader may hold retired contents from the previous
+     * document, which is about to be freed.
+     */
+    xmlTextReaderFreeRetiredContents(reader);
 
     /*
      * we force the generation of compact text nodes on the reader

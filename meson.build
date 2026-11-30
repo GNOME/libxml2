@@ -525,6 +525,7 @@ checks = {
     'testlimits': [],
     'testparser': [],
     'testrecurse': [],
+    'testreader': [],
 }
 
 foreach check, deps : checks

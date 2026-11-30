@@ -28,6 +28,7 @@ check_PROGRAMS = \
 	testdict \
 	testlimits \
 	testparser \
+	testreader \
 	testrecurse
 
 bin_PROGRAMS = xmllint
@@ -137,6 +138,10 @@ testparser_SOURCES=testparser.c
 testparser_DEPENDENCIES = $(DEPS)
 testparser_LDADD= $(LDADDS)
 
+testreader_SOURCES=testreader.c
+testreader_DEPENDENCIES = $(DEPS)
+testreader_LDADD= $(LDADDS)
+
 runsuite_SOURCES=runsuite.c
 runsuite_DEPENDENCIES = $(DEPS)
 runsuite_LDADD= $(LDADDS)
@@ -176,6 +181,7 @@ check-local:
 	$(CHECKER) ./testchar$(EXEEXT)
 	$(CHECKER) ./testdict$(EXEEXT)
 	$(CHECKER) ./testparser$(EXEEXT)
+	$(CHECKER) ./testreader$(EXEEXT)
 	$(CHECKER) ./testModule$(EXEEXT)
 	$(CHECKER) ./runxmlconf$(EXEEXT) -d $(srcdir)/xmlconf
 	$(CHECKER) ./runsuite$(EXEEXT)

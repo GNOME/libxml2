@@ -202,6 +202,15 @@ English is encouraged, but not required. You are welcome to post in
 your native language and rely on others to have their own translation
 tools of choice to interpret your words.
 
+### Project-related use of LLMs
+
+We heavily discourage the use of LLM chat bots as a replacement for reading
+libxml2 documentation and API reference.
+
+Issues or Merge Requests referencing misleading or false LLM output relating to
+the project may be ignored, since it is a waste of time for us to "debug" where
+things went wrong based on this output before human support was sought.
+
 ## Authors
 
 - Daniel Veillard
